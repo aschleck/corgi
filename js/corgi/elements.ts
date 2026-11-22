@@ -89,6 +89,7 @@ export interface Properties {
   // reorders instead of being rebound at fixed positions. Unkeyed siblings
   // still match positionally among themselves. Never written to the DOM.
   key?: string;
+  role?: string;
   style?: string; // TODO(april): this is sad
   tabindex?: string;
   title?: string;

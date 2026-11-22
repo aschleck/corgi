@@ -827,7 +827,7 @@ function patchProperties(element: Element, from: AnyProperties, to: AnyPropertie
         const canonical = canonicalize(key);
         const value = to[key] as boolean|number|string|undefined;
         if (value === undefined) {
-          element.removeAttribute(key);
+          element.removeAttribute(canonical);
         } else if (typeof value === 'boolean') {
           if (canonical === 'checked' && element instanceof HTMLInputElement) {
             element.checked = value;
