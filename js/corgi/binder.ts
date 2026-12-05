@@ -6,57 +6,61 @@ import { Future, asFuture, resolvedFuture } from '../common/futures';
 import { Controller, ControllerCtor, ControllerDeps } from './controller';
 import { elementFinder, parentFinder, QueryOne, SupportedElement } from './dom';
 import { Properties } from './elements';
-import { EventSpec, qualifiedName } from './events';
+import { CorgiEvent, EventSpec, qualifiedName } from './events';
 import { Model, ModelCtor, ModelDeps } from './model';
 import { isAnchorContextClick } from './mouse';
 import { Service, ServiceDeps } from './service';
 import { DepsConstructorsFor } from './types';
 import { Listener } from './vdom';
 
-type IsPrefix<P extends unknown[], T> = P extends [...P, ...unknown[]] ? P : never;
+// Whether a method taking P can be called with the arguments T. It may take fewer than it is given.
+type IsPrefix<P extends unknown[], T extends unknown[]> = T extends [...P, ...unknown[]] ? P : never;
 type HasParameters<M, P extends unknown[], R> =
       M extends (...args: any) => any ? IsPrefix<Parameters<M>, P> extends never ? never : R : never;
 type IsMethodWithParameters<T, K extends keyof T, P extends unknown[]> = HasParameters<T[K], P, K>;
 type AMethodOnWithParameters<T, P extends unknown[]> = keyof {[K in keyof T as IsMethodWithParameters<T, K, P>]: 'valid'};
 
+// What a handler is called with, where E is the DOM event or a corgi event's detail
+type HandlerEvent<E> = CorgiEvent<EventSpec<E>>;
+
 interface PropertyKeyToHandlerMap<C> {
-  blur: AMethodOnWithParameters<C, [CustomEvent<FocusEvent>]>;
-  change: AMethodOnWithParameters<C, [CustomEvent<Event>]>;
-  click: AMethodOnWithParameters<C, [CustomEvent<MouseEvent>]>;
-  contextmenu: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
+  blur: AMethodOnWithParameters<C, [HandlerEvent<FocusEvent>]>;
+  change: AMethodOnWithParameters<C, [HandlerEvent<Event>]>;
+  click: AMethodOnWithParameters<C, [HandlerEvent<MouseEvent>]>;
+  contextmenu: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
   corgi: Array<[
     EventSpec<unknown>,
-    AMethodOnWithParameters<C, [CustomEvent<unknown>]>,
+    AMethodOnWithParameters<C, [HandlerEvent<any>]>,
   ]>;
-  dblclick: AMethodOnWithParameters<C, [CustomEvent<MouseEvent>]>;
-  drag: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  dragend: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  dragenter: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  dragleave: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  dragover: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  dragstart: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  drop: AMethodOnWithParameters<C, [CustomEvent<DragEvent>]>;
-  focus: AMethodOnWithParameters<C, [CustomEvent<FocusEvent>]>;
-  focusin: AMethodOnWithParameters<C, [CustomEvent<FocusEvent>]>;
-  focusout: AMethodOnWithParameters<C, [CustomEvent<FocusEvent>]>;
-  keydown: AMethodOnWithParameters<C, [CustomEvent<KeyboardEvent>]>;
-  keypress: AMethodOnWithParameters<C, [CustomEvent<KeyboardEvent>]>;
-  keyup: AMethodOnWithParameters<C, [CustomEvent<KeyboardEvent>]>;
+  dblclick: AMethodOnWithParameters<C, [HandlerEvent<MouseEvent>]>;
+  drag: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  dragend: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  dragenter: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  dragleave: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  dragover: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  dragstart: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  drop: AMethodOnWithParameters<C, [HandlerEvent<DragEvent>]>;
+  focus: AMethodOnWithParameters<C, [HandlerEvent<FocusEvent>]>;
+  focusin: AMethodOnWithParameters<C, [HandlerEvent<FocusEvent>]>;
+  focusout: AMethodOnWithParameters<C, [HandlerEvent<FocusEvent>]>;
+  keydown: AMethodOnWithParameters<C, [HandlerEvent<KeyboardEvent>]>;
+  keypress: AMethodOnWithParameters<C, [HandlerEvent<KeyboardEvent>]>;
+  keyup: AMethodOnWithParameters<C, [HandlerEvent<KeyboardEvent>]>;
   // This is wrong, it could also just be Event, but also I don't care
-  input: AMethodOnWithParameters<C, [CustomEvent<InputEvent>]>;
-  mousedown: AMethodOnWithParameters<C, [CustomEvent<MouseEvent>]>;
-  mouseover: AMethodOnWithParameters<C, [CustomEvent<MouseEvent>]>;
-  mouseout: AMethodOnWithParameters<C, [CustomEvent<MouseEvent>]>;
-  mouseup: AMethodOnWithParameters<C, [CustomEvent<MouseEvent>]>;
-  paste: AMethodOnWithParameters<C, [CustomEvent<ClipboardEvent>]>;
-  pointercancel: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointerdown: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointerenter: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointerleave: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointermove: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointerout: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointerover: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
-  pointerup: AMethodOnWithParameters<C, [CustomEvent<PointerEvent>]>;
+  input: AMethodOnWithParameters<C, [HandlerEvent<InputEvent>]>;
+  mousedown: AMethodOnWithParameters<C, [HandlerEvent<MouseEvent>]>;
+  mouseover: AMethodOnWithParameters<C, [HandlerEvent<MouseEvent>]>;
+  mouseout: AMethodOnWithParameters<C, [HandlerEvent<MouseEvent>]>;
+  mouseup: AMethodOnWithParameters<C, [HandlerEvent<MouseEvent>]>;
+  paste: AMethodOnWithParameters<C, [HandlerEvent<ClipboardEvent>]>;
+  pointercancel: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointerdown: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointerenter: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointerleave: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointermove: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointerout: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointerover: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
+  pointerup: AMethodOnWithParameters<C, [HandlerEvent<PointerEvent>]>;
   render: AMethodOnWithParameters<C, []>;
 }
 
@@ -345,9 +349,14 @@ function bindController(
 
           e.preventDefault();
           e.stopPropagation();
+          const event: HandlerEvent<unknown> = {
+            actionElement: new QueryOne(root),
+            targetElement: new QueryOne(e.target as SupportedElement),
+            detail: (e as CustomEvent<unknown>).detail,
+          };
           maybeInstantiateAndCall(root, spec, (controller: any) => {
-            const method = controller[handler] as (e: CustomEvent<any>) => unknown;
-            method.call(controller, e as CustomEvent<unknown>);
+            const method = controller[handler] as (e: HandlerEvent<unknown>) => unknown;
+            method.call(controller, event);
           });
         });
   }
@@ -538,9 +547,15 @@ function broadcast<S>(
       continue;
     }
 
+    // A broadcast has no DOM target, so the target is the element that binds the model.
+    const event: HandlerEvent<S> = {
+      actionElement: new QueryOne(root),
+      targetElement: new QueryOne(modelRoot),
+      detail,
+    };
     maybeInstantiateAndCall(root, spec, (controller: any) => {
-      const method = controller[handler] as (e: CustomEvent<S>) => unknown;
-      method.call(controller, new CustomEvent(name, {detail}));
+      const method = controller[handler] as (e: HandlerEvent<S>) => unknown;
+      method.call(controller, event);
     });
   }
 }

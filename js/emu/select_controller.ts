@@ -1,6 +1,5 @@
 import { Controller, Response } from '../corgi/controller';
 import { EmptyDeps } from '../corgi/deps';
-import { CorgiEvent } from '../corgi/events';
 
 import { CHANGED } from './events';
 
@@ -19,7 +18,7 @@ export class SelectController extends Controller<Args, EmptyDeps, HTMLSelectElem
     return this.root.value;
   }
 
-  changed(e: CorgiEvent<unknown>): void {
+  changed(): void {
     this.trigger(CHANGED, {value: this.value});
   }
 }

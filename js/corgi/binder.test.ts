@@ -3,7 +3,7 @@ import * as corgi from '../corgi';
 import { Binder } from '../corgi/binder';
 import { Controller, Response } from '../corgi/controller';
 import { EmptyDeps } from '../corgi/deps';
-import { declareEvent } from '../corgi/events';
+import { CorgiEvent, declareEvent } from '../corgi/events';
 import { Model, ModelResponse } from '../corgi/model';
 
 afterEach(() => {
@@ -757,7 +757,7 @@ class CounterController extends Controller<CounterArgs, CounterDeps, HTMLElement
     });
   }
 
-  bumped(e: CustomEvent<{count: number}>): void {
+  bumped(e: CorgiEvent<typeof BUMPED>): void {
     this.args.onBumped?.(e.detail.count);
   }
 
@@ -787,4 +787,94 @@ class DoublingController extends
   }
 
   clicked(): void {}
+}
+
+test('a broadcast handler gets its own element and the model element', async () => {
+  const outer = document.createElement('div');
+  const trigger = document.createElement('div');
+  const listening = document.createElement('div');
+  outer.append(trigger, listening);
+  document.body.append(outer);
+
+  const seen: Array<CorgiEvent<typeof BUMPED>> = [];
+  const binder = new Binder();
+  binder.createdElement(outer, {js: corgi.bind({model: CounterModel})});
+  binder.createdElement(trigger, {
+    js: corgi.bind({
+      controller: CounterController,
+      args: {onCreate: model => { model.bump(); }},
+      events: {click: 'clicked'},
+    }),
+  });
+  binder.createdElement(listening, {
+    js: corgi.bind({
+      controller: ShapeController,
+      args: {seen},
+      events: {corgi: [[BUMPED, 'saw']]},
+    }),
+  });
+  await waitSettled();
+
+  trigger.click();
+  await waitSettled();
+
+  expect(seen.length).toBe(1);
+  expect(seen[0].actionElement.element()).toBe(listening);
+  expect(seen[0].targetElement.element()).toBe(outer);
+  expect(seen[0].detail).toEqual({count: 1});
+});
+
+test('a triggered event handler gets its own element and the triggering element', async () => {
+  const parent = document.createElement('div');
+  const child = document.createElement('div');
+  parent.append(child);
+  document.body.append(parent);
+
+  const seen: Array<CorgiEvent<typeof BUMPED>> = [];
+  const binder = new Binder();
+  binder.createdElement(parent, {
+    js: corgi.bind({
+      controller: ShapeController,
+      args: {seen},
+      events: {corgi: [[BUMPED, 'saw']]},
+    }),
+  });
+  binder.createdElement(child, {
+    js: corgi.bind({
+      controller: ShapeController,
+      args: {seen: []},
+      events: {click: 'bump'},
+    }),
+  });
+  await waitSettled();
+
+  child.click();
+  await waitSettled();
+
+  expect(seen.length).toBe(1);
+  expect(seen[0].actionElement.element()).toBe(parent);
+  expect(seen[0].targetElement.element()).toBe(child);
+  expect(seen[0].detail).toEqual({count: 7});
+});
+
+interface ShapeArgs {
+  seen: Array<CorgiEvent<typeof BUMPED>>;
+}
+
+class ShapeController extends Controller<ShapeArgs, EmptyDeps, HTMLElement, undefined> {
+
+  private readonly seen: Array<CorgiEvent<typeof BUMPED>>;
+
+  constructor(response: Response<ShapeController>) {
+    super(response);
+    this.seen = response.args.seen;
+  }
+
+  bump(): void {
+    this.trigger(BUMPED, {count: 7});
+  }
+
+  saw(e: CorgiEvent<typeof BUMPED>): void {
+    this.seen.push(e);
+  }
 }

@@ -137,7 +137,7 @@ class FeatureTreeController extends Controller<{}, Deps, HTMLElement, State> {
     };
   }
 
-  changed(e: CustomEvent<{ids: string[]}>): void {
+  changed(e: CorgiEvent<typeof FEATURES_CHANGED>): void {
     // ...
   }
 }
