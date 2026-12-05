@@ -238,17 +238,7 @@ function hydrateElementRecursively(
       }
     }
 
-    createdElements.set(
-        handle, {
-          parent,
-          self: node,
-          placeholder: undefined,
-          childHandles: [],
-          childTrace: [],
-          factorySource: undefined,
-          key: undefined,
-          props: {},
-        });
+    createdElements.set(handle, textRecord(parent, node));
     return {
       childHandles: [],
       last: node,
@@ -272,16 +262,7 @@ function hydrateElementRecursively(
     }
 
     createdElements.set(
-        handle, {
-          parent,
-          self: undefined,
-          placeholder,
-          childHandles,
-          childTrace: element.childTrace,
-          factorySource: element.factorySource,
-          key: element.key,
-          props: element.props,
-        });
+        handle, recordFor(element, parent, undefined, placeholder, childHandles));
     return {
       childHandles,
       last: checkExists(childLeft),
@@ -306,16 +287,7 @@ function hydrateElementRecursively(
     }
 
     createdElements.set(
-        handle, {
-          parent,
-          self: node,
-          placeholder: undefined,
-          childHandles,
-          childTrace: element.childTrace,
-          factorySource: element.factorySource,
-          key: element.key,
-          props: element.props,
-        });
+        handle, recordFor(element, parent, node, undefined, childHandles));
     listeners.forEach(l => { l.createdElement(node, element.props) });
     return {
       childHandles,
@@ -345,41 +317,63 @@ class VdomCaching {
 
 export const vdomCaching = new VdomCaching();
 
-const TAG_TO_NAMESPACE = new Map([
-  ['circle', 'http://www.w3.org/2000/svg'],
-  ['clipPath', 'http://www.w3.org/2000/svg'],
-  ['defs', 'http://www.w3.org/2000/svg'],
-  ['g', 'http://www.w3.org/2000/svg'],
-  ['line', 'http://www.w3.org/2000/svg'],
-  ['path', 'http://www.w3.org/2000/svg'],
-  ['pattern', 'http://www.w3.org/2000/svg'],
-  ['polygon', 'http://www.w3.org/2000/svg'],
-  ['polyline', 'http://www.w3.org/2000/svg'],
-  ['rect', 'http://www.w3.org/2000/svg'],
-  ['svg', 'http://www.w3.org/2000/svg'],
-  ['text', 'http://www.w3.org/2000/svg'],
-  ['title', 'http://www.w3.org/2000/svg'],
+const SVG_TAGS = new Set([
+  'circle',
+  'clipPath',
+  'defs',
+  'g',
+  'line',
+  'path',
+  'pattern',
+  'polygon',
+  'polyline',
+  'rect',
+  'svg',
+  'text',
+  'title',
 ]);
 
 const createdElements = new WeakMap<Handle, PhysicalElement>();
 const creationTrace: Array<Handle[]> = [];
 const lastCreationTrace: Array<Handle[]> = [];
 
+function textRecord(parent: Element, node: Node): PhysicalElement {
+  return {
+    parent,
+    self: node,
+    placeholder: undefined,
+    childHandles: [],
+    childTrace: [],
+    factorySource: undefined,
+    key: undefined,
+    props: {},
+  };
+}
+
+// self is undefined for a fragment, which has a placeholder instead.
+function recordFor(
+    element: VElement,
+    parent: Element,
+    self: Node|undefined,
+    placeholder: Node|undefined,
+    childHandles: Handle[]): PhysicalElement {
+  return {
+    parent,
+    self,
+    placeholder,
+    childHandles,
+    childTrace: element.childTrace,
+    factorySource: element.factorySource,
+    key: element.key,
+    props: element.props,
+  };
+}
+
 function* createElement(element: VElementOrPrimitive, handle: Handle, parent: Element):
     Generator<Node, void, void> {
   if (!(element instanceof Object)) {
     const node = new Text(String(element));
-    createdElements.set(
-        handle, {
-          parent,
-          self: node,
-          placeholder: undefined,
-          childHandles: [],
-          childTrace: [],
-          factorySource: undefined,
-          key: undefined,
-          props: {},
-        });
+    createdElements.set(handle, textRecord(parent, node));
     yield node;
     return;
   }
@@ -401,16 +395,7 @@ function* createElement(element: VElementOrPrimitive, handle: Handle, parent: El
     }
     let placeholder = new Text('');
     createdElements.set(
-        handle, {
-          parent,
-          self: undefined,
-          placeholder,
-          childHandles,
-          childTrace: element.childTrace,
-          factorySource: element.factorySource,
-          key: element.key,
-          props: element.props,
-        });
+        handle, recordFor(element, parent, undefined, placeholder, childHandles));
     if (childHandles.length === 0) {
       yield placeholder;
     } else {
@@ -419,21 +404,13 @@ function* createElement(element: VElementOrPrimitive, handle: Handle, parent: El
       }
     }
   } else {
-    const namespace = TAG_TO_NAMESPACE.get(element.tag) ?? 'http://www.w3.org/1999/xhtml';
+    const namespace =
+        SVG_TAGS.has(element.tag) ? 'http://www.w3.org/2000/svg' : 'http://www.w3.org/1999/xhtml';
     const root = document.createElementNS(namespace, element.tag);
     appendChildrenToRoot(element.children, childHandles, root);
     patchProperties(root, {}, element.props);
     createdElements.set(
-        handle, {
-          parent,
-          self: root,
-          placeholder: undefined,
-          childHandles,
-          childTrace: element.childTrace,
-          factorySource: element.factorySource,
-          key: element.key,
-          props: element.props,
-        });
+        handle, recordFor(element, parent, root, undefined, childHandles));
     listeners.forEach(l => { l.createdElement(root, element.props) });
     yield root;
   }
@@ -550,14 +527,8 @@ function patchChildren(
     } else if (!(isElement instanceof Object)) {
       const handle = createHandle();
       const replacements = [...createElement(isElement, handle, parent)];
-      const sibling = wasElement.self.nextSibling;
-      parent.replaceChild(replacements[0], wasElement.self);
-      for (const listener of listeners) {
-        listener.removedNode(wasElement.self);
-      }
-      replacements.slice(1).forEach(r => {parent.insertBefore(r, sibling)});
+      last = replaceNode(parent, wasElement.self, replacements) ?? last;
       newHandles.push(handle);
-      last = replacements[replacements.length - 1];
     } else if (isElement.tag === FRAGMENT_MARKER) {
       const handle = maybeCreateHandle(isElement);
       newHandles.push(handle);
@@ -566,16 +537,8 @@ function patchChildren(
           patchChildren(parent, [wasHandle], isElement.children, fragmentPlaceholder);
       last = result.last ?? last;
       createdElements.set(
-          handle, {
-            parent,
-            self: undefined,
-            placeholder: fragmentPlaceholder,
-            childHandles: result.childHandles,
-            childTrace: isElement.childTrace,
-            factorySource: isElement.factorySource,
-            key: isElement.key,
-            props: isElement.props,
-          });
+          handle,
+          recordFor(isElement, parent, undefined, fragmentPlaceholder, result.childHandles));
     } else {
       newHandles.push(maybeCreateHandle(isElement));
       last = patchNode(wasElement, isElement) ?? last;
@@ -734,23 +697,23 @@ function firstDomNodeOf(physical: PhysicalElement): Node|undefined {
   return undefined;
 }
 
+// Puts the replacements where old was and returns the last of them.
+function replaceNode(parent: Element, old: Node, replacements: Node[]): Node|undefined {
+  for (const replacement of replacements) {
+    parent.insertBefore(replacement, old);
+  }
+  parent.removeChild(old);
+  listeners.forEach(l => { l.removedNode(old) });
+  return replacements[replacements.length - 1];
+}
+
 function patchNode(physical: PhysicalElement, to: VElement): Node|undefined {
   checkArgument(to.tag !== FRAGMENT_MARKER, 'patchNode cannot patch fragments');
   const self = checkExists(physical.self, 'patchNode cannot patch fragments');
 
   if (!(self instanceof Element) || to.tag !== self.tagName.toLowerCase()) {
     const parent = physical.parent;
-    const replacements = [...createElement(to, to.handle, parent)];
-    if (replacements.length === 0) {
-      parent.removeChild(self);
-      listeners.forEach(l => { l.removedNode(self) });
-      return undefined;
-    }
-    const sibling = self.nextSibling;
-    parent.replaceChild(replacements[0], self);
-    listeners.forEach(l => { l.removedNode(self) });
-    replacements.slice(1).forEach(r => {parent.insertBefore(r, sibling)});
-    return replacements[replacements.length - 1];
+    return replaceNode(parent, self, [...createElement(to, to.handle, parent)]);
   }
 
   createdElements.set(to.handle, physical);
@@ -792,12 +755,9 @@ function patchProperties(element: Element, from: AnyProperties, to: AnyPropertie
           element.removeAttribute('class');
         }
       } else if (key === 'data') {
-        const dataset = (element as HTMLElement).dataset;
-        for (const k of Object.keys(dataset)) {
-          delete dataset[k];
-        }
-
+        clearDataset(element);
         if (value) {
+          const dataset = (element as HTMLElement).dataset;
           for (const [k, v] of Object.entries(value)) {
             dataset[k] = v;
           }
@@ -854,16 +814,20 @@ function patchProperties(element: Element, from: AnyProperties, to: AnyPropertie
     const canonical = canonicalize(key);
     if (!to.hasOwnProperty(key)) {
       if (key === 'data') {
-        const dataset = (element as HTMLElement).dataset ?? {};
-        for (const k of Object.keys(dataset)) {
-          delete dataset[k];
-        }
+        clearDataset(element);
       } else {
         element.removeAttribute(key === 'className' ? 'class' : canonical);
       }
     } else if (typeof to[key] === 'boolean' && !to[key]) {
       element.removeAttribute(canonical);
     }
+  }
+}
+
+function clearDataset(element: Element): void {
+  const dataset = (element as HTMLElement).dataset ?? {};
+  for (const k of Object.keys(dataset)) {
+    delete dataset[k];
   }
 }
 

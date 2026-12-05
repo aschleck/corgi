@@ -7,10 +7,6 @@ export interface ServiceDeps {
 
 export type ServiceDepsMethod = () => DepsConstructorsFor<ServiceDeps>;
 
-interface CtorFor<S extends Service<any>> {
-  new (response: ServiceResponse<any>): S;
-}
-
 export interface ServiceResponse<D extends ServiceDepsMethod> {
   deps: DepsConstructed<ReturnType<D>>;
 }

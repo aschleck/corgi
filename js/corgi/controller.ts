@@ -39,7 +39,6 @@ export class Controller<
   readonly _D!: D;
   readonly _E!: E;
   readonly _S!: S;
-  readonly _R!: typeof this;
 
   protected readonly root: E;
   protected state: S;

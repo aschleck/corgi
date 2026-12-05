@@ -10,18 +10,20 @@ export interface DataKey {
   request: JsonValue;
 }
 
-interface Result {
+interface DataResult<V> {
   kind: 'result';
-  value: JsonValue;
+  value: V;
 }
 
-interface Error {
+interface DataError {
   kind: 'error';
   code: number;
   message?: string;
 }
 
-export type ServerResponse = Result | Error;
+export type DataResponse<V> = DataResult<V> | DataError;
+
+export type ServerResponse = DataResponse<JsonValue>;
 
 declare global {
   interface Window {

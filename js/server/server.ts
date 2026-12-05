@@ -244,11 +244,9 @@ function render(element: Rendered): string {
     if (element.tag === FRAGMENT_MARKER) {
       const children = element.children.map(render);
       return children.join('');
-    } else if (element.children) {
+    } else {
       const children = element.children.map(render);
       return `<${element.tag}${spaceProperties}>${children.join('')}</${element.tag}>`;
-    } else {
-      return `<${element.tag}${spaceProperties} />`;
     }
   } else {
     return renderText(element);

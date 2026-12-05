@@ -3,7 +3,7 @@ import { deepEqual } from '../common/comparisons';
 import { Disposable } from '../common/disposable';
 import { Future, asFuture, resolvedFuture } from '../common/futures';
 
-import { Controller, ControllerCtor, ControllerDeps, ControllerDepsMethod, Response as ControllerResponse } from './controller';
+import { Controller, ControllerCtor, ControllerDeps } from './controller';
 import { elementFinder, parentFinder, QueryOne, SupportedElement } from './dom';
 import { Properties } from './elements';
 import { EventSpec, qualifiedName } from './events';
@@ -133,31 +133,31 @@ export function bind({
 }
 
 interface AddController {
-  kind: 'ac';
+  kind: 'addController';
   element: SupportedElement;
   js: AnyBoundController;
 }
 
 interface AddUnbound {
-  kind: 'au';
+  kind: 'addUnbound';
   element: SupportedElement;
   unboundEvents: UnboundEvents;
 }
 
 interface DisposeElement {
-  kind: 'de';
+  kind: 'disposeElement';
   element: SupportedElement;
 }
 
 interface PatchController {
-  kind: 'pc';
+  kind: 'patchController';
   element: SupportedElement;
   from: AnyBoundController|undefined;
   to: AnyBoundController|undefined;
 }
 
 interface PatchUnbound {
-  kind: 'pu';
+  kind: 'patchUnbound';
   element: SupportedElement;
   from: UnboundEvents|undefined;
   to: UnboundEvents|undefined;
@@ -174,14 +174,14 @@ export class Binder implements Listener {
     if (props.js) {
       setBindingAttributes(element, props.js);
       this.pushAction({
-        kind: 'ac',
+        kind: 'addController',
         element: element as SupportedElement,
         js: props.js,
       })
     }
     if (props.unboundEvents) {
       this.pushAction({
-        kind: 'au',
+        kind: 'addUnbound',
         element: element as SupportedElement,
         unboundEvents: props.unboundEvents,
       })
@@ -191,7 +191,7 @@ export class Binder implements Listener {
   patchedElement(element: Element, from: Properties, to: Properties): void {
     if (from.js || to.js) {
       this.pushAction({
-        kind: 'pc',
+        kind: 'patchController',
         element: element as SupportedElement,
         from: from.js,
         to: to.js,
@@ -199,7 +199,7 @@ export class Binder implements Listener {
     }
     if (from.unboundEvents || to.unboundEvents) {
       this.pushAction({
-        kind: 'pu',
+        kind: 'patchUnbound',
         element: element as SupportedElement,
         from: from.unboundEvents,
         to: to.unboundEvents,
@@ -210,7 +210,7 @@ export class Binder implements Listener {
   removedNode(node: Node): void {
     if (node instanceof Element) {
       this.pushAction({
-        kind: 'de',
+        kind: 'disposeElement',
         element: node as SupportedElement,
       });
     }
@@ -230,18 +230,24 @@ export class Binder implements Listener {
       // for the whole batch or else the models above it aren't bound yet.
       const renders: Array<() => void> = [];
       for (const action of this.actions) {
-        if (action.kind === 'ac') {
-          bindElement(action.element, action.js, renders);
-        } else if (action.kind === 'au') {
-          bindUnbound(action.element, action.unboundEvents);
-        } else if (action.kind === 'de') {
-          disposeBoundElementsIn(action.element);
-        } else if (action.kind === 'pc') {
-          patchController(action.element, action.from, action.to, renders);
-        } else if (action.kind === 'pu') {
-          patchUnbound(action.element, action.from, action.to);
-        } else {
-          checkExhaustive(action);
+        switch (action.kind) {
+          case 'addController':
+            bindElement(action.element, action.js, renders);
+            break;
+          case 'addUnbound':
+            bindUnbound(action.element, action.unboundEvents);
+            break;
+          case 'disposeElement':
+            disposeBoundElementsIn(action.element);
+            break;
+          case 'patchController':
+            patchController(action.element, action.from, action.to, renders);
+            break;
+          case 'patchUnbound':
+            patchUnbound(action.element, action.from, action.to);
+            break;
+          default:
+            checkExhaustive(action);
         }
       }
       this.actions.length = 0;
@@ -627,58 +633,22 @@ function fetchControllerDeps<D extends ControllerDeps>(
         }));
   }
 
-  for (const [key, untypedCtor] of Object.entries(deps.controllers ?? {})) {
-    const ctor = untypedCtor as ControllerCtor<any>;
-
-    const elements =
-        elementFinder(
-            root,
-            candidate => candidate.getAttribute('jsref') === key,
-            parent => !parent.hasAttribute('jscontroller'));
+  for (const [key, ctor] of Object.entries(deps.controllers ?? {})) {
+    const elements = findRefs(root, key);
     if (elements.length > 1) {
       throw new Error(`Dependency key '${key}' matched ${elements.length} controllers`);
     } else if (elements.length === 0) {
       throw new Error(`Dependency key '${key}' did not match any controllers`);
     }
-
-    const element = elements[0];
-    const spec = checkExists(elementsToControllerSpecs.get(element));
     promises.push(
-        maybeInstantiateAndCall(element, spec, (controller: any) => {
-          if (ctor !== controller.constructor) {
-            throw new Error(
-              `Dependency key '${key}' expected ${ctor.name} controller but found ` +
-                controller.constructor.name
-            );
-          }
+        fetchControllerByRef(elements[0], key, ctor as ControllerCtor<any>).then(controller => {
           response.controllers[key] = controller;
         }));
   }
 
-  for (const [key, untypedCtor] of Object.entries(deps.controllerss ?? {})) {
-    const ctor = untypedCtor as ControllerCtor<any>;
-
-    const elements =
-        elementFinder(
-            root,
-            candidate => candidate.getAttribute('jsref') === key,
-            parent => !parent.hasAttribute('jscontroller'));
-
-    const instances = [];
-    for (const element of elements) {
-      const spec = checkExists(elementsToControllerSpecs.get(element));
-      instances.push(
-          maybeInstantiateAndCall(element, spec, (controller: any) => {
-            if (ctor !== controller.constructor) {
-              throw new Error(
-                `Dependency key '${key}' expected ${ctor.name} controller but found ` +
-                  controller.constructor.name
-              );
-            }
-            return controller;
-          }));
-    }
-
+  for (const [key, ctor] of Object.entries(deps.controllerss ?? {})) {
+    const instances =
+        findRefs(root, key).map(e => fetchControllerByRef(e, key, ctor as ControllerCtor<any>));
     promises.push(
         Promise.all(instances).then(is => {
           response.controllerss[key] = is;
@@ -688,6 +658,29 @@ function fetchControllerDeps<D extends ControllerDeps>(
   return asFuture(Promise.all(promises))
       .then(() => fetchServiceDeps(deps))
       .then(sr => Object.assign(response, sr));
+}
+
+// Finds the elements under root with the ref. It doesn't look inside other controllers.
+function findRefs(root: SupportedElement, ref: string): SupportedElement[] {
+  return elementFinder(
+      root,
+      candidate => candidate.getAttribute('jsref') === ref,
+      parent => !parent.hasAttribute('jscontroller'));
+}
+
+function fetchControllerByRef(
+    element: SupportedElement, ref: string, ctor: ControllerCtor<any>):
+        Future<Controller<any, any, any, any>> {
+  const spec = checkExists(elementsToControllerSpecs.get(element));
+  return maybeInstantiateAndCall(element, spec, (controller: any) => {
+    if (ctor !== controller.constructor) {
+      throw new Error(
+        `Dependency key '${ref}' expected ${ctor.name} controller but found ` +
+          controller.constructor.name
+      );
+    }
+    return controller;
+  });
 }
 
 function fetchModelDeps<D extends ModelDeps>(

@@ -1,21 +1,11 @@
 import {Message} from '@bufbuild/protobuf';
 
 import {Future, resolvedFuture} from '../common/futures';
+import {DataResponse} from '../server/ssr_aware';
 
 import {getCache, putCache} from './caching';
 
-interface Result<V> {
-  kind: 'result';
-  value: V;
-}
-
-interface Error {
-  kind: 'error';
-  code: number;
-  message?: string;
-}
-
-export type Response<V> = Result<V> | Error;
+export type Response<V> = DataResponse<V>;
 
 export interface Middleware {
   onRequest?(method: string, request: Message):

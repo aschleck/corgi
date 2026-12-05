@@ -48,7 +48,7 @@ export class HistoryService extends Service<EmptyDeps> {
     return getState().depth > 0;
   }
 
-  goTo(url: string, state?: object): void {
+  goTo(url: string): void {
     const newState = {depth: getState().depth + 1};
     window.history.pushState(newState, '', url);
     this.notifyListeners();
@@ -63,7 +63,7 @@ export class HistoryService extends Service<EmptyDeps> {
     this.notifyListeners();
   }
 
-  silentlyReplaceUrl(url: string, state?: object): void {
+  silentlyReplaceUrl(url: string): void {
     window.history.replaceState(getState(), '', url);
   }
 

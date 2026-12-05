@@ -54,21 +54,7 @@ export function asFuture<T>(p: Promise<T>): Future<T> {
       if (this.ok) {
         return this;
       } else {
-        try {
-          const result = onRejected(this.error());
-          if (result instanceof Promise) {
-            const maybeFuture = result as Future<any>|Promise<any>;
-            if ('error' in maybeFuture) {
-              return maybeFuture;
-            } else {
-              return asFuture(result);
-            }
-          } else {
-            return resolvedFuture(result);
-          }
-        } catch (e: unknown) {
-          return rejectedFuture(e);
-        }
+        return settleNow(() => onRejected(this.error()));
       }
     } else {
       return asFuture(p.catch(onRejected));
@@ -80,37 +66,9 @@ export function asFuture<T>(p: Promise<T>): Future<T> {
   f.then = function(onResolved, onRejected) {
     if (this.finished) {
       if (this.ok && onResolved) {
-        try {
-          const result = onResolved(this.value());
-          if (result instanceof Promise) {
-            const maybeFuture = result as Future<any>|Promise<any>;
-            if ('value' in maybeFuture) {
-              return maybeFuture;
-            } else {
-              return asFuture(result);
-            }
-          } else {
-            return resolvedFuture(result);
-          }
-        } catch (e: unknown) {
-          return rejectedFuture(e);
-        }
+        return settleNow(() => onResolved(this.value()));
       } else if (!this.ok && onRejected) {
-        try {
-          const result = onRejected(this.error());
-          if (result instanceof Promise) {
-            const maybeFuture = result as Future<any>|Promise<any>;
-            if ('error' in maybeFuture) {
-              return maybeFuture;
-            } else {
-              return asFuture(result);
-            }
-          } else {
-            return resolvedFuture(result);
-          }
-        } catch (e: unknown) {
-          return rejectedFuture(e);
-        }
+        return settleNow(() => onRejected(this.error()));
       } else {
         // The settled side has no handler, so the outcome passes through as it is. Waiting on p
         // instead would leave the result unsettled for a tick, which a server render never sees.
@@ -122,6 +80,20 @@ export function asFuture<T>(p: Promise<T>): Future<T> {
   };
 
   return f;
+}
+
+// Runs a settled future's handler now, so that the result doesn't wait a tick to settle.
+function settleNow(fn: () => unknown): Future<any> {
+  try {
+    const result = fn();
+    if (result instanceof Promise) {
+      return 'value' in result ? result as Future<any> : asFuture(result);
+    } else {
+      return resolvedFuture(result);
+    }
+  } catch (e: unknown) {
+    return rejectedFuture(e);
+  }
 }
 
 export function resolvedFuture<T>(value: T): Future<T> {
