@@ -58,6 +58,9 @@ interface PhysicalElement {
   factorySource: FactorySource|undefined;
   key: string|undefined;
   props: Properties;
+  // The virtual element the parent last rendered here. A function element that renders itself
+  // again leaves this alone.
+  given: VElement|undefined;
 }
 
 const listeners: Listener[] = [];
@@ -110,7 +113,9 @@ export function createVirtualElement(
         props: props ?? {},
         state: newState,
       };
+      const given = physical.given;
       patchChildren(physical.parent, [handle], [result], /* placeholder= */ undefined);
+      physical.given = given;
     };
 
     const lastTrace = lastCreationTrace[lastCreationTrace.length - 1];
@@ -356,6 +361,7 @@ function textRecord(parent: Element, node: Node): PhysicalElement {
     factorySource: undefined,
     key: undefined,
     props: {},
+    given: undefined,
   };
 }
 
@@ -375,6 +381,7 @@ function recordFor(
     factorySource: element.factorySource,
     key: element.key,
     props: element.props,
+    given: element,
   };
 }
 
@@ -493,6 +500,15 @@ function patchChildren(
       lastPlacedIndex = wasIndex;
     }
 
+    // A parent that renders again on its own passes down the children it was handed, which are
+    // the same objects we mounted here. Anything with state inside them may have rendered since,
+    // so applying them again would put its old state back.
+    if (isElement instanceof Object && wasElement.given === isElement) {
+      newHandles.push(isElement.handle);
+      last = findLastChildOrPlaceholder(wasElement);
+      continue;
+    }
+
     if (wasElement.self === undefined
         && (isElement instanceof Object && isElement.tag === FRAGMENT_MARKER)) {
       const handle = maybeCreateHandle(isElement);
@@ -502,6 +518,7 @@ function patchChildren(
           && isElement.factorySource
           && deepEqual(wasElement.factorySource, isElement.factorySource)) {
         // TODO: do we need to create everything?
+        wasElement.given = isElement;
         createdElements.set(handle, wasElement);
         last = findLastChildOrPlaceholder(wasElement);
         continue;
@@ -527,6 +544,7 @@ function patchChildren(
       wasElement.factorySource = isElement.factorySource;
       wasElement.key = isElement.key;
       wasElement.props = isElement.props;
+      wasElement.given = isElement;
       createdElements.set(handle, wasElement);
     } else if (wasElement.self === undefined) {
       const result =
@@ -726,6 +744,7 @@ function patchNode(physical: PhysicalElement, to: VElement): Node|undefined {
   }
 
   createdElements.set(to.handle, physical);
+  physical.given = to;
 
   if (vdomCaching.on && to.factorySource && deepEqual(physical.factorySource, to.factorySource)) {
     return self;

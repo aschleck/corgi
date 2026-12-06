@@ -419,6 +419,54 @@ function ParentWithUnmountedFragment(
   );
 }
 
+// A parent keeps the children it was handed, and renders them again when its own state changes.
+// They were rendered with the state their elements had when the grandparent made them, so applying
+// them again would put back whatever a stateful one has changed since.
+test('a parent that renders again keeps the state of the children it was handed', async () => {
+  corgi.appendElement(
+      document.body, <StatefulWrapper><CountingChild variant={0} /></StatefulWrapper>);
+  await waitSettled();
+
+  const child = () => document.body.querySelector('[data-child]') as HTMLButtonElement;
+  const wrapper = () => document.body.querySelector('[data-wrapper]') as HTMLButtonElement;
+
+  child().click();
+  await waitMs(10);
+  expect(child().getAttribute('data-child')).toBe('1');
+
+  wrapper().click();
+  await waitMs(10);
+  expect(wrapper().getAttribute('data-wrapper')).toBe('1');
+  expect(child().getAttribute('data-child')).toBe('1');
+
+  child().click();
+  await waitMs(10);
+  expect(child().getAttribute('data-child')).toBe('2');
+});
+
+function StatefulWrapper(
+    {children}: {children?: corgi.VElementOrPrimitive[]},
+    state: {tick: number}|undefined,
+    updateState: (s: {tick: number}) => void) {
+  if (!state) state = {tick: 0};
+  const {tick} = state;
+  return (
+    <div>
+      <button
+          data-wrapper={String(tick)}
+          js={corgi.bind({
+            controller: BumpController,
+            args: {bump: () => updateState({tick: tick + 1})},
+            events: {click: 'clicked'},
+            state: [{}, () => {}],
+          })}>
+        wrapper
+      </button>
+      <div>{children ?? []}</div>
+    </div>
+  );
+}
+
 // When the element occupying a position changes factory (e.g. a router swapping
 // between two different views), the new element correctly gets fresh state — but
 // its nested function elements must not inherit the *previous* element's child
