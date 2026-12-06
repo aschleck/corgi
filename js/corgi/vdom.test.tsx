@@ -361,6 +361,64 @@ function CountingChild(
   );
 }
 
+// A parent may create an element and then leave it out of what it returns, the
+// way a layout builds a panel for a mode it isn't in. That element is in the
+// parent's trace but was never mounted. On the next render its lookup must take
+// its own slot and find nothing there. It used to skip its unmounted slot and
+// claim the next mounted element by the same factory, which dropped every trace
+// entry in between, so the stateful children created between the two lost their
+// state on every parent render. Fragments made this common, because every
+// fragment has the same factory.
+test('an element that was created but not mounted does not take a later element\'s slot',
+    async () => {
+  corgi.appendElement(document.body, <ParentWithUnmountedFragment />);
+  await waitSettled();
+
+  const child = () => document.body.querySelector('[data-child]')!;
+  const same = () => (document.body.querySelector('[data-same]') as HTMLButtonElement).click();
+
+  (child() as HTMLButtonElement).click();
+  await waitMs(10);
+  expect(child().getAttribute('data-child')).toBe('1');
+
+  same();
+  await waitMs(10);
+  expect(child().getAttribute('data-child')).toBe('1');
+
+  (child() as HTMLButtonElement).click();
+  await waitMs(10);
+  same();
+  await waitMs(10);
+  expect(child().getAttribute('data-child')).toBe('2');
+});
+
+function ParentWithUnmountedFragment(
+    {}: {},
+    state: {tick: number}|undefined,
+    updateState: (s: {tick: number}) => void) {
+  if (!state) state = {tick: 0};
+  const {tick} = state;
+  const unmounted = <><span>never shown</span></>;
+  const child = <CountingChild variant={0} />;
+  return (
+    <div>
+      <button
+          data-same
+          js={corgi.bind({
+            controller: BumpController,
+            args: {bump: () => updateState({tick: tick + 1})},
+            events: {click: 'clicked'},
+            state: [{}, () => {}],
+          })}>
+        same
+      </button>
+      {tick < 0 ? unmounted : ''}
+      {child}
+      <><span>{String(tick)}</span></>
+    </div>
+  );
+}
+
 // When the element occupying a position changes factory (e.g. a router swapping
 // between two different views), the new element correctly gets fresh state — but
 // its nested function elements must not inherit the *previous* element's child

@@ -135,6 +135,7 @@ export function createVirtualElement(
 
     // Push ourselves into our parent's trace, if it exists.
     creationTrace[creationTrace.length - 1]?.push(handle);
+    traceSources.set(handle, {factory: element, key: props?.key});
 
     creationTrace.push([]);
     // Scope nested function elements' state lookups to OUR previous childTrace
@@ -177,14 +178,22 @@ export function createVirtualElement(
   }
 }
 
+// What made each handle in a trace. An element that was created but never mounted has no physical
+// element to ask.
+const traceSources = new WeakMap<Handle, {factory: ElementFactory; key: string|undefined}>();
+
 // Takes the first element in the previous render's trace made by the same factory with the same
 // key, dropping the entries before it. A component that appears conditionally finds no match and
 // takes nothing, or else every function element after it would read the state of the one before.
+//
+// An element that was created last time but not mounted still takes its own entry, and gets nothing
+// back for it. If it skipped that entry it would take the next element by the same factory, and
+// the entries dropped on the way belong to elements that have yet to look for their state.
 function claimPrior(
     trace: Handle[], factory: ElementFactory, key: string|undefined): PhysicalElement|undefined {
   const index = trace.findIndex(handle => {
-    const physical = createdElements.get(handle);
-    return physical?.key === key && deepEqual(physical?.factorySource?.factory, factory);
+    const source = traceSources.get(handle);
+    return source?.key === key && source?.factory === factory;
   });
   if (index < 0) {
     return undefined;
