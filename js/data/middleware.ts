@@ -1,11 +1,25 @@
 import {Message} from '@bufbuild/protobuf';
 
 import {Future, resolvedFuture} from '../common/futures';
-import {DataResponse} from '../server/ssr_aware';
+import {DataHttpError, DataResult} from '../server/ssr_aware';
 
 import {getCache, putCache} from './caching';
 
-export type Response<V> = DataResponse<V>;
+// The requestor answers with these when the server never did, so a ServerResponse is never one.
+interface DataNetworkError {
+  kind: 'network_error';
+  // What the request rejected with, such as fetch's TypeError.
+  cause: unknown;
+}
+
+interface DataTimeoutError {
+  kind: 'timeout_error';
+  timeoutMs: number;
+}
+
+export type DataFailure = DataHttpError | DataNetworkError | DataTimeoutError;
+
+export type Response<V> = DataResult<V> | DataFailure;
 
 export interface Middleware {
   onRequest?(method: string, request: Message):

@@ -18,6 +18,12 @@ export interface Future<T> extends Promise<T> {
 }
 
 export function asFuture<T>(p: Promise<T>): Future<T> {
+  // A settled future's then runs its handler now, which below would assign to f before f exists,
+  // so the promise would never settle.
+  if ('finished' in p) {
+    return p as Future<T>;
+  }
+
   const f = new Promise((resolve, reject) => {
     p.then(v => {
       f.finished = true;
@@ -114,6 +120,11 @@ export function rejectedFuture<T>(reason: unknown): Future<T> {
   f.error = () => reason;
   f.value = () => { throw reason; };
   return f;
+}
+
+/** Returns the first future that finishes. */
+export function raceFutures<T>(futures: Array<Future<T>>): Future<T> {
+  return futures.find(f => f.finished) ?? asFuture(Promise.race(futures));
 }
 
 export function unsettledFuture<T>(): Future<T> {

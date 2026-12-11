@@ -11,11 +11,11 @@ import {
 
 import {checkExhaustive} from '../common/asserts';
 import {deepEqual} from '../common/comparisons';
-import {Future, asFuture, rejectedFuture, resolvedFuture} from '../common/futures';
+import {Future, asFuture, raceFutures, rejectedFuture, resolvedFuture} from '../common/futures';
 import {requestDataBatch as ssrRequestDataBatch, ServerResponse, initialData} from '../server/ssr_aware';
 
 import {putCache} from './caching';
-import {Middleware, Response} from './middleware';
+import {DataFailure, Middleware, Response} from './middleware';
 
 // First we want to get the type of a BACKENDS object
 interface RpcCall<I, O> {
@@ -75,9 +75,10 @@ type RawBackends = {
   }
 };
 
+/** The rejection of a failed request, with the failure the last middleware passed on. */
 export class DataRequestError extends Error {
-  constructor(readonly method: string, readonly code: number) {
-    super(`${method} response failed with code ${code}`);
+  constructor(readonly method: string, readonly failure: DataFailure) {
+    super(describeFailure(method, failure));
   }
 }
 
@@ -86,12 +87,15 @@ export class DataRequestor<B extends RawBackends> {
   private readonly middleware: Middleware[];
   // The browser's first render has to see the same rejection the server did or else hydration
   // diverges, but a retry should reach the server, so each is used once.
-  private readonly initialErrors: Array<[Request<B>, number]>;
+  private readonly initialErrors: Array<[Request<B>, DataFailure]>;
   private readonly types: FqMethods<B>;
   private requestFuture: Future<ServerResponse[]> | undefined;
   private requestQueue: Array<Request<B>> | undefined;
 
-  constructor(backends: B) {
+  constructor(
+      backends: B,
+      private readonly getTimeoutMs:
+          (method: keyof FqMethods<B> & string) => number|undefined = () => undefined) {
     this.middleware = [];
     this.types = Object.fromEntries(
       Object.entries(backends).flatMap(([typeName, {methods}]) =>
@@ -110,14 +114,12 @@ export class DataRequestor<B extends RawBackends> {
           method,
           protoFromJson(type.request, request),
           protoFromJson(type.response, response.value));
-      } else if (response.kind === 'error') {
+      } else {
         const key = {
           method: method as keyof FqMethods<B> & string,
           request: protoFromJson(type.request, request),
         };
-        this.initialErrors.push([key, response.code]);
-      } else {
-        checkExhaustive(response);
+        this.initialErrors.push([key, response]);
       }
     }
   }
@@ -136,8 +138,8 @@ export class DataRequestor<B extends RawBackends> {
     const initialError =
         this.initialErrors.findIndex(([key]) => deepEqual(key, {method, request: munged}));
     if (initialError >= 0) {
-      const [, code] = this.initialErrors.splice(initialError, 1)[0];
-      return rejectedFuture(new DataRequestError(method, code));
+      const [, failure] = this.initialErrors.splice(initialError, 1)[0];
+      return rejectedFuture(new DataRequestError(method, failure));
     }
     const munges = Array(this.middleware.length);
     for (let i = this.middleware.length - 1; i >= 0; --i) {
@@ -154,18 +156,16 @@ export class DataRequestor<B extends RawBackends> {
       } else if (decision.action === 'return') {
         if (decision.response.kind === 'result') {
           return resolvedFuture(decision.response.value as Resp);
-        } else if (decision.response.kind === 'error') {
-          return rejectedFuture(new DataRequestError(method, decision.response.code));
         } else {
-          throw checkExhaustive(decision.response);
+          return rejectedFuture(new DataRequestError(method, decision.response));
         }
       } else {
         throw checkExhaustive(decision);
       }
     }
 
-    const processResponse = (response: Response<Message>) => {
-      let munged = resolvedFuture(response);
+    const processResponse = (answer: Future<Response<Message>>) => {
+      let munged = answer;
       for (let i = 0; i < this.middleware.length; ++i) {
         const sawRequest = munges[i];
         const actor = this.middleware[i];
@@ -180,22 +180,31 @@ export class DataRequestor<B extends RawBackends> {
       return munged.then(r => {
         if (r.kind === 'result') {
           return r.value as Resp;
-        } else if (r.kind === 'error') {
-          throw new DataRequestError(method, r.code);
         } else {
-          throw checkExhaustive(r);
+          throw new DataRequestError(method, r);
         }
       });
     }
 
     // We usually wait a tick to gather multiple keys before making the request. But if we're
     // rendering on the server we really just want to send it out now. Yolo.
-    if (!process.env.CORGI_FOR_BROWSER) {
-      return this.makeDataRequest([{method, request: munged}])
-        .then(responses => processResponse(this.unwrap(method, responses[0])));
+    let answer: Future<Response<Message>> =
+      process.env.CORGI_FOR_BROWSER
+        ? this.enqueueDataRequest(method, munged)
+        : this.makeDataRequest([{method, request: munged}])
+          .then(responses => this.unwrap(method, responses[0]), getNetworkError);
+    const timeoutMs = this.getTimeoutMs(method);
+    if (timeoutMs !== undefined && !answer.finished) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout: Future<Response<Message>> = asFuture(new Promise(resolve => {
+        timer = setTimeout(() => resolve({kind: 'timeout_error', timeoutMs}), timeoutMs);
+      }));
+      answer.finally(() => clearTimeout(timer));
+      const raced = raceFutures([answer, timeout]);
+      return processResponse(raced);
+    } else {
+      return processResponse(answer);
     }
-
-    return this.enqueueDataRequest(method, munged).then(processResponse);
   }
 
   private enqueueDataRequest<
@@ -215,7 +224,7 @@ export class DataRequestor<B extends RawBackends> {
 
     const i = this.requestQueue.length;
     this.requestQueue.push({method, request});
-    return this.requestFuture.then(responses => this.unwrap(method, responses[i]));
+    return this.requestFuture.then(responses => this.unwrap(method, responses[i]), getNetworkError);
   }
 
   private makeDataRequest(requests: Array<Request<B>>): Future<ServerResponse[]> {
@@ -251,3 +260,19 @@ export class DataRequestor<B extends RawBackends> {
   }
 }
 
+function getNetworkError(cause: unknown): Response<Message> {
+  return {kind: 'network_error', cause};
+}
+
+function describeFailure(method: string, failure: DataFailure): string {
+  if (failure.kind === 'http_error') {
+    const message = failure.message ? `: ${failure.message}` : '';
+    return `${method} response failed with code ${failure.code}${message}`;
+  } else if (failure.kind === 'network_error') {
+    return `${method} request got no answer from the server: ${failure.cause}`;
+  } else if (failure.kind === 'timeout_error') {
+    return `${method} had no response after ${failure.timeoutMs} ms`;
+  } else {
+    throw checkExhaustive(failure);
+  }
+}

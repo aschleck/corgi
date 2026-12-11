@@ -1,4 +1,4 @@
-import {asFuture, rejectedFuture, resolvedFuture} from './futures';
+import {asFuture, raceFutures, rejectedFuture, resolvedFuture, unsettledFuture} from './futures';
 
 test('asFuture on resolved promise knows the value', async () => {
   const promise = Promise.resolve('cow');
@@ -95,3 +95,22 @@ test('asFuture ignores uncaught results', async () => {
   await Promise.resolve().then(() => {});
 });
 
+
+test('raceFutures settles now when a future already has', () => {
+  const future = raceFutures([unsettledFuture<string>(), resolvedFuture('cow')]);
+  expect(future.finished).toEqual(true);
+  expect(future.value()).toEqual('cow');
+});
+
+test('raceFutures settles like the first future to settle', async () => {
+  const future = raceFutures([unsettledFuture<string>(), asFuture(Promise.reject('noo'))]);
+  await expect(future).rejects.toEqual('noo');
+});
+
+test('asFuture on a resolved future settles', async () => {
+  await expect(asFuture(resolvedFuture('cow'))).resolves.toEqual('cow');
+});
+
+test('asFuture on a rejected future settles', async () => {
+  await expect(asFuture(rejectedFuture('noo'))).rejects.toEqual('noo');
+});

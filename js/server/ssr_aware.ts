@@ -10,20 +10,18 @@ export interface DataKey {
   request: JsonValue;
 }
 
-interface DataResult<V> {
+export interface DataResult<V> {
   kind: 'result';
   value: V;
 }
 
-interface DataError {
-  kind: 'error';
+export interface DataHttpError {
+  kind: 'http_error';
   code: number;
   message?: string;
 }
 
-export type DataResponse<V> = DataResult<V> | DataError;
-
-export type ServerResponse = DataResponse<JsonValue>;
+export type ServerResponse = DataResult<JsonValue> | DataHttpError;
 
 declare global {
   interface Window {
@@ -53,6 +51,10 @@ export function currentUrl(): URL {
   return new URL(url);
 }
 
+function httpError(code: number, message: string): DataHttpError {
+  return {kind: 'http_error', code, message};
+}
+
 export function requestDataBatch(keys: DataKey[]): Future<ServerResponse[]> {
   if (process.env.CORGI_FOR_BROWSER) {
     const p = fetch('/api/data', {
@@ -60,8 +62,16 @@ export function requestDataBatch(keys: DataKey[]): Future<ServerResponse[]> {
       body: JSON.stringify({keys}),
       headers: {'Content-Type': 'application/json'},
     })
-        .then(response => response.json())
-        .then(response => response.values);
+        .then(response => {
+          // A proxy's error page has no answer for each key, so every key gets its status.
+          if (!response.ok) {
+            return keys.map(() => httpError(response.status, response.statusText));
+          }
+          // The server answered, so a body that isn't JSON is its error and not the network's.
+          return response.json().then(
+              body => body.values,
+              (e: unknown) => keys.map(() => httpError(response.status, `Malformed response: ${e}`)));
+        });
     return asFuture(p);
   } else {
     return checkExists(window.SERVER_SIDE_RENDER).requestDataBatch(keys);
