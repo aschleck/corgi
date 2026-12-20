@@ -846,8 +846,6 @@ function patchProperties(element: Element, from: AnyProperties, to: AnyPropertie
       } else {
         element.removeAttribute(key === 'className' ? 'class' : canonical);
       }
-    } else if (typeof to[key] === 'boolean' && !to[key]) {
-      element.removeAttribute(canonical);
     }
   }
 }

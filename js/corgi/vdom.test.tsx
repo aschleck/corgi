@@ -127,6 +127,13 @@ test('patch removes boolean attribute', async () => {
   expect(document.body.innerHTML).toBe('<input type="checkbox">');
 });
 
+// Ensures we can set draggable=false for element types that default to draggable=true.
+test('patch keeps draggable false', async () => {
+  corgi.appendElement(document.body, <UndraggableFlipper />);
+  await waitSettled();
+  expect(document.body.innerHTML).toBe('<div draggable="false">Pushed: true</div>');
+});
+
 // Browsers ignore the selected attribute on an option once the user has picked it.
 test('patch selects an option the user picked before', async () => {
   corgi.appendElement(document.body, <SelectFlipper />);
@@ -676,6 +683,25 @@ function Tree() {
 
 interface FlipperState {
   pushed: boolean;
+}
+
+function UndraggableFlipper(
+    {}: {},
+    state: FlipperState|undefined,
+    updateState: (newState: FlipperState) => void) {
+  if (!state) {
+    state = {
+      pushed: false,
+    }
+  }
+
+  if (!state.pushed) {
+    Promise.resolve().then(() => {
+      updateState({pushed: true});
+    });
+  }
+
+  return <div draggable={false}>Pushed: {String(state.pushed)}</div>;
 }
 
 function BooleanRemover(
