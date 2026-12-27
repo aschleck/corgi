@@ -1,12 +1,12 @@
 {
   "type": "module",
   "devDependencies": {
-    "@tailwindcss/node": "^4.3.3",
-    "@tailwindcss/oxide": "^4.3.3",
-    "@tailwindcss/oxide-darwin-arm64": "^4.3.3",
-    "@tailwindcss/oxide-linux-x64-gnu": "^4.3.3",
+    "@tailwindcss/node": "^4.3.5",
+    "@tailwindcss/oxide": "^4.3.5",
+    "@tailwindcss/oxide-darwin-arm64": "^4.3.5",
+    "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
     "@types/jest": "^30.0.0",
-    "@types/node": "^24.19.2",
+    "@types/node": "^26.6.12",
     "jest": "^30.5.2",
     "jest-cli": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
@@ -14,16 +14,16 @@
     "lightningcss": "^1.33.0",
     "lightningcss-darwin-arm64": "^1.33.0",
     "lightningcss-linux-x64-gnu": "^1.33.0",
-    "postcss": "^8.5.31",
-    "tailwindcss": "^4.3.3",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.16.0",
-    "@fastify/cookie": "^11.1.3",
-    "@fastify/reply-from": "^12.7.1",
-    "@fastify/request-context": "^7.0.4",
-    "fastify": "^5.12.7"
+    "@bufbuild/protobuf": "^2.17.0",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/reply-from": "^12.9.2",
+    "@fastify/request-context": "^7.0.6",
+    "fastify": "^5.12.10"
   },
   "engines": {
     "node": ">=24.18.0"
